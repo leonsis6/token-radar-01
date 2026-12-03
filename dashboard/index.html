@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Token Radar — pre-token protocols ranked by implied value</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="mast">
+  <div class="wrap mast-in">
+    <div>
+      <p class="kicker">Pre-token radar</p>
+      <h1>Token Radar</h1>
+      <p class="mast-sub">Protocols that record no token yet, ranked by modelled implied value.</p>
+    </div>
+    <dl class="mast-stats">
+      <div><dt>Snapshot</dt><dd id="stat-asof">—</dd></div>
+      <div><dt>Watchlist</dt><dd id="stat-watch">—</dd></div>
+      <div><dt>Board</dt><dd id="stat-board">—</dd></div>
+      <div><dt>Early rows</dt><dd id="stat-early">—</dd></div>
+      <div><dt>Live tokens</dt><dd id="stat-live">—</dd></div>
+    </dl>
+  </div>
+  <p class="wrap src" id="stat-source"></p>
+</header>
+<main class="wrap" id="app" aria-live="polite">
+  <p class="loading">Loading the radar snapshot…</p>
+</main>
+<noscript><p class="wrap err">Token Radar needs JavaScript: the snapshot is rendered locally from data.js.</p></noscript>
+<script src="../data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

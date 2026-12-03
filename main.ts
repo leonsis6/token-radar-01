@@ -1,10 +1,10 @@
-// token-radar-01 v3 entrypoint — Node 22, standard library only, no build step.
+// token-radar-01 v4 entrypoint — Node 22, standard library only, no build step.
 //
-// What it does, in order:
-//   1. reads the sealed snapshot (a file or a directory holding snapshot.json),
-//   2. asks ./lib/model.ts to rank the pre-token protocols by fitted implied value,
-//   3. writes board.json + data.js, copies dashboard/ + screenshots/ into the
-//      output directory, and writes dossier.json via ./vendor/makefun-board.ts.
+// Pipeline, in order:
+//   1. read the sealed snapshot (a file, or a directory holding snapshot.json),
+//   2. build the 198-row board with ./lib/model.ts (v3 formula, v4 net-per-hour verdicts),
+//   3. write board.json + data.js, copy dashboard/ + screenshots/ into the
+//      output directory, and write dossier.json via ./vendor/makefun-board.ts.
 //
 // Run it from this directory:
 //   MAKEFUN_OUTPUT_DIR=/tmp/out node main.ts --input <kit>/input/snapshot.json
@@ -13,12 +13,13 @@
 //   --input <snapshot.json|directory>   default /input (a directory means <dir>/snapshot.json)
 //   --output <dir>                      default $MAKEFUN_OUTPUT_DIR, else /output
 //
-// v3 has no soft spots. A run that cannot hand in the complete entry fails
-// loudly and writes nothing the gate would take:
-//   exit 2  the snapshot file is not there
+// This entrypoint has no soft spots. A run that cannot hand in the complete
+// entry fails loudly and leaves no partial output the gate would take:
+//   exit 2  the snapshot file is not there, or it is not a snapshot
 //   exit 1  the board fails the gate, dashboard/ or screenshots/ are missing
 //           or incomplete (exactly 3 PNGs at 1440x900 are required), a
-//           screenshot is not a whole PNG, or buildDossier refuses the output
+//           screenshot is not a whole PNG or is over the byte cap, or
+//           buildDossier refuses the output
 //   exit 0  a clean full run: board.json, data.js, dashboard/, screenshots/,
 //           dossier.json
 //
@@ -43,7 +44,7 @@ const SHOT_HEIGHT = 900;
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 function die(message: string, code: number): never {
-  process.stderr.write(`token-radar-01 v3: FAIL: ${message}\n`);
+  process.stderr.write(`token-radar-01 v4: FAIL: ${message}\n`);
   process.exit(code);
 }
 
@@ -82,14 +83,19 @@ if (!existsSync(inputPath)) {
 }
 const outDir = flag('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
 
-const snapshot = parseSnapshot(readFileSync(inputPath, 'utf8'));
+let snapshot;
+try {
+  snapshot = parseSnapshot(readFileSync(inputPath, 'utf8'));
+} catch (error) {
+  die(`snapshot at ${inputPath} is not usable: ${error instanceof Error ? error.message : String(error)}`, 2);
+}
 const { board, radar } = buildRadar(snapshot);
 const issue = boardIssue(board, snapshot);
 if (issue !== null) die(`board refused by the gate: ${issue}`, 1);
 
-// The entry is all-or-nothing: the dashboard and the three screenshots must be
-// present in the entry directory before anything is written. v2 warned and
-// skipped the dossier here; v3 fails instead.
+// All-or-nothing: the dashboard and the three screenshots must be present in
+// the entry directory before anything is written, so a partial run never
+// leaves a dossier behind that the scorer would read as an entry.
 const dashboardNames = listFiles(join(entryDir, 'dashboard'), 'dashboard/');
 for (const required of REQUIRED_DASHBOARD) {
   if (!dashboardNames.includes(required)) {
@@ -139,7 +145,7 @@ try {
 writeFileSync(join(outDir, 'dossier.json'), dossier);
 
 process.stdout.write(
-  `token-radar-01 v3: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} on the watchlist, ${board.length} board rows\n` +
-    `token-radar-01 v3: wrote ${join(outDir, 'board.json')}, ${join(outDir, 'data.js')}, ` +
+  `token-radar-01 v4: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} on the watchlist, ${board.length} board rows\n` +
+    `token-radar-01 v4: wrote ${join(outDir, 'board.json')}, ${join(outDir, 'data.js')}, ` +
     `${join(outDir, 'dashboard')} (${dashboardNames.length} files), ${join(outDir, 'screenshots')} (${pngNames.length} images), ${join(outDir, 'dossier.json')}\n`,
 );

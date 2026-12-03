@@ -1,4 +1,4 @@
-/* Token Radar v3 — dark-navy header, light page, coloured lane/category tags.
+/* Token Radar v4 — dark-navy header, light page, coloured lane/category tags.
    Static. No network: no external fonts, images or scripts. */
 :root{
   --navy:#0e2140; --navy-deep:#0a1729; --navy-line:#2c4769;
@@ -64,6 +64,9 @@ button{cursor:pointer}
 .ceiling{margin-top:12px;padding:10px 12px;border:1px solid #f0d9a0;background:#fdf6e0;
   border-radius:8px;font-size:13px;color:#5c4a12}
 .ceiling b{color:#3d3108}
+.honesty{margin-top:12px;padding:10px 12px;border:1px solid #f0b6b2;background:var(--bad-wash);
+  border-radius:8px;font-size:13px;color:#6d1a14}
+.honesty b{color:#4a100b}
 
 /* Tags */
 .tag{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:600;

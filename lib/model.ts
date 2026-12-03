@@ -1,43 +1,32 @@
-// Token launch radar, model radar-4-fitted (v3).
+// Token launch radar, model radar-5-v4.
 //
-// The value model is the v2 fit, re-derived and re-tested, not re-invented.
-// A least-squares regression of log(mcap / TVL) on log(TVL / $100M) over the
-// snapshot's 128 priced protocols gives intercept -1.835627 and TVL elasticity
-// -0.477734 at full precision (r2_log 0.1676, residual SD 2.0771 log points).
-// The SHIPPED constants are the four-decimal roundings, -1.8356 / -0.4777:
-// the six-decimal figures do NOT reproduce the fitted board's top 5, they put
-// rank 1 at $108,315,341 instead of $108,328,967, so the board-generating
-// constants win. The fitted log-ratio is blended geometrically with the median
-// log-ratio of the 5 nearest priced peers at weight 0.1 (held-out MAE-log
-// 1.5683 / 1.5782 vs 1.5821 / 1.5835 model-only, both directions).
+// What v4 ships is v3's formula, untouched. The model worker fitted the
+// per-category median in v4 and it did NOT ship: in-sample it looks strong
+// (MAE-log 1.2380, blind miss x3.45) and held-out it collapses — the best
+// shrunk variant (shared slope, k=10) scores 1.5984 / 1.5880 against v3's
+// 1.5683 / 1.5782, and blending that variant with the peer anchor (w=0.05)
+// still loses at 1.5934 / 1.5903. The in-sample number is memorisation: the
+// category median of a protocol's own category contains the protocol itself,
+// and 19 of the snapshot's 53 categories have no priced protocol at all, so
+// 14 test rows in one direction fall back to the global value. A per-category
+// effect that cannot survive a held-out split is not a signal, however good
+// it looks on the training set.
 //
-// v3 re-ran every v2 term trial plus two new levers and kept NONE of them:
-//   - growth, maturity, category dummies, chain count, quadratic TVL, Huber,
-//     LAD, Theil-Sen, winsorised target, fixed growth/age weights: all fail
-//     the both-directions held-out rule again (trial table in
-//     work/model-fit.json). The value model has hit its ceiling on these ten
-//     snapshot fields; the formula is unchanged from v2 on purpose.
-//   - token odds from the peers' actual launch record: measured, and it does
-//     NOT predict held-out mcap — the fitted odds adjustment flips sign
-//     across halves (+0.2360 / -0.0618) and the naive multiplicative form
-//     hurts both directions (1.6441 / 1.6291 vs 1.5683 / 1.5782). Odds is
-//     therefore display-only, but it is now calibrated from the record
-//     instead of from peer similarity (see oddsOf below).
-//   - walk-forward validation (fit on protocols listed <= 2024-02-18, test on
-//     newer ones): blended MAE-log 1.5919, median abs error 89.49% (n 48/47).
-//     The blend is a touch worse than model-only walk-forward (1.5898), which
-//     is reported honestly in work/model-fit.json; the slug-split evidence
-//     still favours the 0.1 blend, so the shipped formula keeps it.
+// The same held-out discipline kills EV-ranking: multiplying implied value by
+// odds loses Spearman in both directions (0.457/0.419 value-only vs
+// 0.405/0.340 value x odds), so odds stays display-only, as in v3.
 //
-// NEW in v3: every board row carries a farm lane (Lending / DEX & Trading /
-// Yield & Restaking / Infra & Other, first substring match wins) and an
-// odds_record {launched, total, rate} counting, in the row's own category +
-// TVL band, how many protocols already launched a token. Per-lane summaries
-// and the farmable universe (integrity-passing pre-token protocols in the
-// whole snapshot) ship in data.js.
+// NEW in v4: every board row carries a net-per-hour farm verdict. It is an
+// expected-value-per-hour ranking signal built from the fitted implied value,
+// the row's odds, the farm plan's own stated costs and hold, and one explicit
+// assumption (a 5%/yr opportunity cost on the locked capital). It is NOT
+// expected farmer earnings: the snapshot carries no airdrop-allocation share,
+// so no payout is derivable from it, and the dashboard must say so next to
+// every verdict. The only honest cash figure in the formula is costs/hour,
+// about $0.02.
 //
-// Every constant below is the fit. Nothing here re-fits, re-tunes, or reads
-// the clock: the same snapshot always builds the same 198-row board.
+// Everything below is deterministic and stdlib-only (Node 22, TypeScript
+// as-is). The same snapshot always builds the same 198-row board.
 
 /** One protocol entry: exactly the ten fields the sealed input carries. */
 export interface SnapshotProtocol {
@@ -91,7 +80,27 @@ export interface FittedModel {
     terms_kept: string[];
     terms_dropped: string[];
   };
-  fit: { n_priced: number; r2_log: number; median_mcap_tvl: number };
+  fit: { n_priced: number; r2_log: number; median_mcap_tvl: number; residual_sd: number };
+  rejected: {
+    per_category_in_sample_mae_log: number;
+    per_category_in_sample_blind: number;
+    per_category_best_held_out_a_to_b: number;
+    per_category_best_held_out_b_to_a: number;
+    per_category_blend_best_held_out_a_to_b: number;
+    per_category_blend_best_held_out_b_to_a: number;
+    categories_without_priced: number;
+    categories_total: number;
+    ev_spearman_value_only_a_to_b: number;
+    ev_spearman_value_only_b_to_a: number;
+    ev_spearman_value_x_odds_a_to_b: number;
+    ev_spearman_value_x_odds_b_to_a: number;
+  };
+  net_per_hour: {
+    opportunity_rate_per_year: number;
+    weekly_gas_usd: number;
+    assumption: string;
+    honesty: string;
+  };
 }
 
 /** One of the five nearest priced peers a pre-token protocol is valued against. */
@@ -118,6 +127,22 @@ export interface OddsRecord {
   launched: number;
   total: number;
   rate: number;
+}
+
+/** A row's net-per-hour farm economics (v4). All money figures are US dollars;
+ *  per-hour figures are rounded to 2 decimals, totals to 2 decimals. */
+export interface FarmEconomics {
+  capital_usd: number;
+  hold_days: number;
+  deposit_gas_usd: number;
+  weekly_gas_usd: number;
+  opp_cost_usd: number;
+  total_cost_usd: number;
+  expected_value_usd: number;
+  gross_per_hour_usd: number;
+  costs_per_hour_usd: number;
+  net_per_hour_usd: number;
+  gross_of_capital_cost_per_hour_usd: number;
 }
 
 /** One row of the ranked board. */
@@ -152,6 +177,7 @@ export interface BoardRow {
   odds_record: OddsRecord;
   lane: string;
   farm_steps: string[];
+  farm: FarmEconomics;
 }
 
 /** A board row's compact form for data.js. */
@@ -187,6 +213,7 @@ export interface RadarRow {
   peers: Peer[];
   integrity: Integrity;
   farm_steps: string[];
+  farm: FarmEconomics;
 }
 
 /** A live-token protocol: it already trades, so it is shown at the market's own value. */
@@ -207,6 +234,7 @@ export interface LaneSummary {
   farmable: number;
   median_cost_usd: number;
   median_days: number;
+  median_net_per_hour_usd: number;
 }
 
 /** Everything the dashboard needs: the board, the live set, and the fitted model. */
@@ -216,6 +244,7 @@ export interface RadarData {
   floor_usd: number;
   model: FittedModel;
   model_version: string;
+  watchlist: string[];
   watchlist_size: number;
   board_size: number;
   early_size: number;
@@ -227,7 +256,7 @@ export interface RadarData {
 }
 
 /** The model's version label. */
-export const MODEL_VERSION = 'radar-4-fitted';
+export const MODEL_VERSION = 'radar-5-v4';
 
 /** The fitted constants. INTERCEPT_LOG and TVL_ELASTICITY drive the formula;
  *  BASE_MULTIPLE is exp(INTERCEPT_LOG) rounded to 4 decimals for display.
@@ -257,6 +286,13 @@ export const ODDS_PRIOR = 10;
 /** TVL band edges for the odds record, in dollars. */
 export const ODDS_BAND_EDGES = [50_000_000, 100_000_000, 500_000_000];
 
+/** Weekly gas the farm plan budgets, in dollars. */
+export const WEEKLY_GAS_USD = 2;
+
+/** Opportunity cost on locked capital, per year. An explicit assumption, not
+ *  a snapshot fact — the dashboard labels it next to every verdict. */
+export const OPPORTUNITY_RATE_PER_YEAR = 0.05;
+
 /** Why a snapshot file cannot be scored. */
 export class SnapshotError extends Error {
   constructor(message: string) {
@@ -266,6 +302,21 @@ export class SnapshotError extends Error {
 }
 
 const DAY_MS = 86_400_000;
+
+/** A number rounded to four decimals, for the multipliers the dashboard shows. */
+function round4(n: number): number {
+  return Math.round(n * 1e4) / 1e4;
+}
+
+/** A number rounded to two decimals, for money and lane medians. */
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+/** A finite number, else `fallback`. */
+function finiteOr(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
 
 /** The fitted model object the dashboard ships, constants hard-coded from the fit. */
 export function fittedModel(): FittedModel {
@@ -310,25 +361,37 @@ export function fittedModel(): FittedModel {
         'fixed_growth_weight',
         'fixed_age_weight',
         'odds_as_rank_signal',
+        'per_category_median',
+        'per_category_median_shrunk',
+        'per_category_shared_slope',
+        'peer_blend_on_category_median',
+        'ev_ranking',
       ],
     },
-    fit: { n_priced: 128, r2_log: 0.1676, median_mcap_tvl: 0.2138 },
+    fit: { n_priced: 128, r2_log: 0.1676, median_mcap_tvl: 0.2138, residual_sd: 2.08 },
+    rejected: {
+      per_category_in_sample_mae_log: 1.238,
+      per_category_in_sample_blind: 3.45,
+      per_category_best_held_out_a_to_b: 1.5984,
+      per_category_best_held_out_b_to_a: 1.588,
+      per_category_blend_best_held_out_a_to_b: 1.5934,
+      per_category_blend_best_held_out_b_to_a: 1.5903,
+      categories_without_priced: 19,
+      categories_total: 53,
+      ev_spearman_value_only_a_to_b: 0.457,
+      ev_spearman_value_only_b_to_a: 0.419,
+      ev_spearman_value_x_odds_a_to_b: 0.405,
+      ev_spearman_value_x_odds_b_to_a: 0.34,
+    },
+    net_per_hour: {
+      opportunity_rate_per_year: OPPORTUNITY_RATE_PER_YEAR,
+      weekly_gas_usd: WEEKLY_GAS_USD,
+      assumption:
+        'Opportunity cost uses a 5%/yr rate on the locked capital — an assumption, not a snapshot fact.',
+      honesty:
+        '$/hr is a hypothetical-EV-per-hour ranking signal, NOT expected farmer earnings — the snapshot carries no airdrop-allocation share, so no payout is derivable; costs/hr (~$0.02) is the only honest cash figure.',
+    },
   };
-}
-
-/** A number rounded to four decimals, for the multipliers the dashboard shows. */
-function round4(n: number): number {
-  return Math.round(n * 1e4) / 1e4;
-}
-
-/** A number rounded to two decimals, for lane medians. */
-function round2(n: number): number {
-  return Math.round(n * 100) / 100;
-}
-
-/** A finite number, else `fallback`. */
-function finiteOr(value: unknown, fallback: number): number {
-  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
 
 /** Whole days from `listedAt` to `asOf`, clamped at zero; null when the listing date is absent or bad. */
@@ -432,14 +495,22 @@ export function oddsRecordOf(target: SnapshotProtocol, snapshot: Snapshot): Odds
  * odds = (launched + prior * globalRate) / (total + prior), prior = 10.
  * A cell with no history of its own lands near the global rate (0.2723);
  * a cell with a long record lands near its raw rate. Display only — the
- * record does not predict held-out mcap (see the header note), so odds never
- * enters the implied value.
+ * record does not predict held-out mcap, so odds never enters the implied value.
  */
 export function oddsOf(target: SnapshotProtocol, snapshot: Snapshot): number {
+  return round4(oddsRawOf(target, snapshot));
+}
+
+/** The unrounded launch odds. The dashboard shows the 4-decimal `odds`, but
+ *  the net-per-hour verdict multiplies by the unrounded value: rounding odds
+ *  first would move the worked example (sentora-curator, net/hr $29,268.19)
+ *  by ~$4/hr on rounding noise alone, and the verdict is computed from the
+ *  record, not from a display figure. */
+export function oddsRawOf(target: SnapshotProtocol, snapshot: Snapshot): number {
   const record = oddsRecordOf(target, snapshot);
   const globalRate = globalLaunchRate(snapshot);
   const odds = (record.launched + ODDS_PRIOR * globalRate) / (record.total + ODDS_PRIOR);
-  return round4(Math.min(1, Math.max(0, odds)));
+  return Math.min(1, Math.max(0, odds));
 }
 
 // ---------------------------------------------------------------- lanes
@@ -531,7 +602,7 @@ function scoreValues(p: SnapshotProtocol, peers: Peer[]): {
   };
 }
 
-// ---------------------------------------------------------------- farm steps
+// ---------------------------------------------------------------- farm plan + economics
 
 /** The first chain a protocol names, or a neutral phrase when it names none. */
 function chainOf(p: SnapshotProtocol): string {
@@ -556,6 +627,42 @@ export function holdDaysFor(age: number | null): number {
 /** The gas for the deposit step: $8 on a $200 position, $4 otherwise. */
 export function gasFor(capital: number): number {
   return capital >= 200 ? 8 : 4;
+}
+
+/**
+ * A row's net-per-hour farm verdict (v4). expected_value is the fitted implied
+ * value times the row's launch odds — a hypothetical launch market cap times a
+ * launch probability, NOT a payout: the farmer's actual share of that value is
+ * the airdrop allocation, which the snapshot does not carry. Costs are the
+ * farm plan's own stated costs plus the opportunity cost of the locked capital
+ * at 5%/yr, an explicit assumption. Every figure is computed from unrounded
+ * inputs and rounded only for display, so the components reconcile.
+ */
+export function farmEconomics(impliedValueUsd: number, odds: number, tvlUsd: number, age: number | null): FarmEconomics {
+  const capital = capitalFor(tvlUsd);
+  const hold = holdDaysFor(age);
+  const depositGas = gasFor(capital);
+  const holdWeeks = hold / 7;
+  const weeklyGas = WEEKLY_GAS_USD * holdWeeks;
+  const oppCost = capital * OPPORTUNITY_RATE_PER_YEAR * (hold / 365);
+  const totalCost = depositGas + weeklyGas + oppCost;
+  const expectedValue = impliedValueUsd * odds;
+  const hours = hold * 24;
+  const grossPerHour = expectedValue / hours;
+  const costsPerHour = totalCost / hours;
+  return {
+    capital_usd: capital,
+    hold_days: hold,
+    deposit_gas_usd: depositGas,
+    weekly_gas_usd: round2(weeklyGas),
+    opp_cost_usd: round2(oppCost),
+    total_cost_usd: round2(totalCost),
+    expected_value_usd: round2(expectedValue),
+    gross_per_hour_usd: round2(grossPerHour),
+    costs_per_hour_usd: round2(costsPerHour),
+    net_per_hour_usd: round2(grossPerHour - costsPerHour),
+    gross_of_capital_cost_per_hour_usd: round2((expectedValue - depositGas - weeklyGas) / hours),
+  };
 }
 
 /** The main deposit action, chosen by the protocol's own category — first match wins. */
@@ -669,7 +776,11 @@ export function buildBoard(snapshot: Snapshot): BoardRow[] {
     const age = ageDays(snapshot.as_of, p.listed_at);
     const peers = nearestPeers(p, priced);
     const values = scoreValues(p, peers);
-    return { p, age, peers, values };
+    const odds = oddsOf(p, snapshot);
+    // The verdict uses the unrounded odds (see oddsRawOf): the display odds
+    // is a 4-decimal rounding, and the verdict is computed from the record.
+    const oddsRaw = oddsRawOf(p, snapshot);
+    return { p, age, peers, values, odds, oddsRaw };
   });
   scored.sort((a, b) => b.values.implied - a.values.implied || (a.p.slug < b.p.slug ? -1 : a.p.slug > b.p.slug ? 1 : 0));
   return scored.map((s, i) => ({
@@ -699,10 +810,11 @@ export function buildBoard(snapshot: Snapshot): BoardRow[] {
     },
     peers: s.peers,
     integrity: integrityOf(s.p),
-    odds: oddsOf(s.p, snapshot),
+    odds: s.odds,
     odds_record: oddsRecordOf(s.p, snapshot),
     lane: laneOf(s.p),
     farm_steps: farmSteps(s.p, s.age),
+    farm: farmEconomics(s.values.implied, s.oddsRaw, s.p.tvl_usd, s.age),
   }));
 }
 
@@ -757,6 +869,7 @@ export function radarRow(row: BoardRow): RadarRow {
     peers: row.peers,
     integrity: row.integrity,
     farm_steps: row.farm_steps,
+    farm: row.farm,
   };
 }
 
@@ -770,11 +883,13 @@ function medianList(values: number[]): number {
 }
 
 /**
- * Per-lane summaries: board_rows and the median farm cost / hold come from the
- * board rows in the lane; farmable counts every integrity-passing pre-token
- * protocol in the whole snapshot in the lane. Cost per row is capital + the
- * deposit-step gas (capital $200/$100/$50 by TVL, gas $8/$4); days is the
- * hold from the row's age.
+ * Per-lane summaries: board_rows and the median farm cost / hold / net-per-hour
+ * come from the board rows in the lane; farmable counts every integrity-passing
+ * pre-token protocol in the whole snapshot in the lane. Cost per row is capital +
+ * the deposit-step gas (capital $200/$100/$50 by TVL, gas $8/$4); days is the
+ * hold from the row's age. The net-per-hour median is taken over the rows'
+ * unrounded verdicts, so it is the lane's own median, not the median of a
+ * rounded display figure.
  */
 export function laneSummaries(board: BoardRow[], snapshot: Snapshot): LaneSummary[] {
   const farmable = new Map<string, number>();
@@ -788,12 +903,25 @@ export function laneSummaries(board: BoardRow[], snapshot: Snapshot): LaneSummar
     const rows = board.filter((r) => r.lane === name);
     const costs = rows.map((r) => capitalFor(r.tvl_usd) + gasFor(capitalFor(r.tvl_usd)));
     const days = rows.map((r) => holdDaysFor(r.age_days));
+    const netPerHour = rows.map((r) => {
+      const f = r.farm;
+      // Rebuild the unrounded verdict from its inputs so the median is exact:
+      // the expected value uses the unrounded odds (see oddsRawOf), not the
+      // 4-decimal display odds.
+      const hours = f.hold_days * 24;
+      const protocol = snapshot.protocols.find((p) => p.slug === r.slug);
+      const oddsRaw = protocol === undefined ? r.odds : oddsRawOf(protocol, snapshot);
+      const expected = r.implied_value_usd * oddsRaw;
+      const total = f.deposit_gas_usd + (WEEKLY_GAS_USD * f.hold_days) / 7 + f.capital_usd * OPPORTUNITY_RATE_PER_YEAR * (f.hold_days / 365);
+      return expected / hours - total / hours;
+    });
     return {
       name,
       board_rows: rows.length,
       farmable: farmable.get(name) ?? 0,
       median_cost_usd: round2(medianList(costs)),
       median_days: round2(medianList(days)),
+      median_net_per_hour_usd: round2(medianList(netPerHour)),
     };
   });
 }
@@ -814,6 +942,7 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
     floor_usd: snapshot.floor_usd,
     model: fittedModel(),
     model_version: MODEL_VERSION,
+    watchlist: [...snapshot.watchlist],
     watchlist_size: snapshot.watchlist.length,
     board_size: board.length,
     early_size: early,
@@ -876,7 +1005,7 @@ export function parseSnapshot(text: string): Snapshot {
   };
 }
 
-/** Why a board is not one the gate will take, or null: coverage, ranks, order, one shared implied value, integrity, and farm steps. */
+/** Why a board is not one the gate will take, or null: coverage, ranks, order, one shared implied value, integrity, farm steps, and farm economics. */
 export function boardIssue(board: BoardRow[], snapshot: Snapshot): string | null {
   const slugs = new Set(board.map((r) => r.slug));
   const missing = snapshot.watchlist.filter((s) => !slugs.has(s));
@@ -905,6 +1034,9 @@ export function boardIssue(board: BoardRow[], snapshot: Snapshot): string | null
     }
     if (!LANES.includes(r.lane)) return `${r.slug} has lane ${r.lane}`;
     if (r.odds_record.total < 1) return `${r.slug} has an empty odds record`;
+    if (!Number.isFinite(r.farm.net_per_hour_usd) || !Number.isFinite(r.farm.expected_value_usd) || r.farm.hold_days <= 0) {
+      return `${r.slug} has no net-per-hour verdict`;
+    }
   }
   return null;
 }

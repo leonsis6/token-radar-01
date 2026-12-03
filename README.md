@@ -1,90 +1,59 @@
-# token-radar-01 — v4
+# token-radar-01 v4
 
-[![token-radar-01](https://make.fun/badge/token-radar-01.svg)](https://make.fun/bounty/token-radar-01)
-[![rank](https://make.fun/badge/token-radar-01/leonsis6/token-radar-01/rank.svg)](https://make.fun/bounty/token-radar-01)
-[![reward](https://make.fun/badge/token-radar-01/leonsis6/token-radar-01/reward.svg)](https://make.fun/bounty/token-radar-01)
+A token launch radar for the make.fun bounty "Build the best token launch
+radar" ($1,325, 10 paid, deadline 14 Dec 2026 17:00 WIB). It reads the
+sealed snapshot at `/input/snapshot.json` and writes a ranked board of
+198 pre-token protocols to `/output/board.json`, plus the dashboard data
+(`data.js`), the dashboard itself, three screenshots, and `dossier.json`.
 
-The best token launch radar: a ranked board of 198 pre-token protocols, each
-valued from the snapshot's own figures, with a concrete farm plan, a
-record-calibrated token-launch odds, named farm lanes, and a net-per-hour
-farm verdict on every row — plus a static sortable/filterable dashboard.
+## Model
 
-## The model — radar-5-v4
+v4 ships v3's formula exactly — the per-category model was fitted and
+**rejected**, and this file says so plainly:
 
-A least-squares fit of log(mcap / TVL) on log(TVL / $100M) over the snapshot's
-128 priced protocols (r²_log 0.1676, residual SD 2.08 log points), blended
-geometrically with the median log-ratio of the 5 nearest priced peers at
-weight 0.1. Nothing is hardcoded by name: every row's implied value, peers,
-odds record, lane, farm plan and net-per-hour verdict come from that
-protocol's own ten snapshot fields.
+- Per-category median multiple: in-sample blind miss x3.45
+  (MAE-log 1.2380), but held-out best 1.5984 / 1.5880 against v3's
+  1.5683 / 1.5782, and walk-forward 1.6288 against v3's 1.5919.
+  Categories are too thin — 19 of 53 have no priced protocol at all —
+  so the in-sample x3.45 is memorisation, not signal.
+- Odds as a ranking signal was also rejected a third time
+  (Spearman 0.457 / 0.419 value-only vs 0.405 / 0.340 value x odds).
+  Odds stay display-only.
 
-**v4 keeps v3's formula exactly.** The per-category median was fitted in v4
-and rejected: in-sample MAE-log 1.2380 (blind miss ×3.45) collapses held-out
-— the best shrunk variant scores 1.5984 / 1.5880 against the shipped
-1.5683 / 1.5782, and blending it with the peer anchor (1.5934 / 1.5903 at
-w=0.05) does not rescue it. The in-sample figure is memorisation: 19 of the
-snapshot's 53 categories have no priced protocol at all. EV-ranking was
-tested and rejected too: ranking by implied value × odds loses Spearman in
-both directions (0.457 / 0.419 value-only vs 0.405 / 0.340 value × odds), so
-odds stays display-only.
+Shipped formula (`lib/model.ts`, constants verified on the snapshot):
 
-Honest fit, measured twice:
-
-| check | result |
-| --- | --- |
-| held-out A→B (n 64) | MAE-log 1.5683, median abs error 87.42% |
-| held-out B→A (n 64) | MAE-log 1.5782, median abs error 83.04% |
-| walk-forward (fit ≤ 2024-02-18, test newer, n 48/47) | MAE-log 1.5919, median abs error 89.49% |
-| per-category best held-out (rejected) | 1.5984 / 1.5880 |
-| integrity failures | 0 of 198 rows |
-| watchlist coverage | 40 of 40 |
-| board rows | 198 |
-
-What v4 adds over v3: a net-per-hour farm verdict on every row and a median
-net-per-hour per lane. Expected value is implied value × odds; gross per hour
-spreads it over the farm hold; costs per hour cover deposit gas, $2/week gas
-and an opportunity cost on the locked capital at 5%/yr — an explicit
-assumption, labelled on the dashboard. Median net per hour by lane: Lending
-$2,538.14, DEX & Trading $1,401.73, Yield & Restaking $1,687.64, Infra &
-Other $2,624.72 (all-board $1,875.63). Read the label: $/hr is a
-hypothetical-EV-per-hour ranking signal, NOT expected farmer earnings — the
-snapshot carries no airdrop-allocation share, so no payout is derivable;
-costs/hr (~$0.02) is the only honest cash figure.
-
-The value model has hit its ceiling on these ten snapshot fields: growth,
-maturity, category, chain count, quadratic TVL, robust fits and now
-per-category medians were all re-tried and all failed the both-directions
-held-out rule, so the formula is unchanged on purpose. Odds is display-only:
-it is calibrated from the peers' actual launch record (launched / total in
-the row's own category + TVL band, shrunk toward the global launch rate
-0.2723 with a 10-protocol prior), because as a rank signal it flips sign
-across halves and hurts both held-out directions.
-
-One hard rule: no soft spots — a run with a missing dashboard or screenshot
-fails loudly instead of writing a partial entry.
-
-## Run it
-
-Node 22, standard library only, no install, no build:
-
-```sh
-MAKEFUN_OUTPUT_DIR=/tmp/out node main.ts --input <kit>/input/snapshot.json
+```
+model_log_ratio   = -1.8356 + (-0.4777) * ln(tvl_usd / 100_000_000)
+peer_log_ratio    = median ln(mcap/tvl) of the 5 nearest priced peers
+                    (same-category first, then |ln TVL diff|, then slug)
+blended           = 0.9 * model + 0.1 * peer
+implied_value_usd = max(1, round(tvl_usd * exp(blended)))
 ```
 
-Reads `/input/snapshot.json` by default (`--input` takes a snapshot file or a
-directory; `--output` overrides `$MAKEFUN_OUTPUT_DIR`, else `/output`).
-Writes `board.json`, `data.js`, `dashboard/`, `screenshots/` and
-`dossier.json` into the output directory. Deterministic: the same snapshot
-always writes the same bytes.
+Odds are the launch record of the protocol's own TVL band x category,
+shrunk toward the global rate 128/470 with a prior of 10.
 
-Exit codes: 2 when the snapshot cannot be found or is not usable, 1 when the
-board fails the gate, the dashboard or the three 1440x900 screenshots are
-missing, or the dossier build refuses the output, 0 on a clean full run.
+## Farm verdicts
 
-## Layout
+Each row carries a net $/hour verdict: expected value
+(`implied_value_usd` x odds, unrounded odds) spread over the farm
+plan's hours, minus costs/hour (deposit gas + $2/week gas + a 5%/yr
+opportunity cost on locked capital). The 5%/yr is an **assumption**,
+labelled wherever the verdict is shown. The $/hour figures are
+hypothetical-EV-per-hour for ranking lanes only, **not** expected farmer
+earnings: the snapshot carries no airdrop-allocation share, so no payout
+can be derived; costs/hour (~$0.02) is the only honest cash figure.
 
-- `main.ts` — entrypoint: read snapshot, build board, write outputs, fail loudly on anything incomplete.
-- `lib/model.ts` — the fitted model, the board, the farm plans, the lanes, the odds record, the net-per-hour verdicts.
-- `dashboard/` — static dashboard (index.html, app.css, app.js; 43,950 bytes total, no network).
-- `screenshots/` — 3 renders of the dashboard at 1440x900 (board, detail, filtered).
-- `vendor/makefun-board.ts` — make.fun's dossier library, copied byte-for-byte from the kit.
+Four lanes: Lending (28 rows), DEX & Trading (38), Yield & Restaking
+(106), Infra & Other (26). Board: 40 watchlist + 158 early pre-token
+protocols by TVL, ranked by implied value.
+
+## Run
+
+```
+MAKEFUN_OUTPUT_DIR=out node main.ts --input ../input/snapshot.json
+```
+
+Node 22, standard library only. Exit 2 when the snapshot is missing,
+exit 1 on any board, dashboard or screenshot problem. Two runs write
+byte-identical output.

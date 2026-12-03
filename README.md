@@ -1,65 +1,72 @@
-[![make.fun · token-radar-01](https://make.fun/badge/token-radar-01.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
-[![rank](https://make.fun/badge/token-radar-01/leonsis6/token-radar-01/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
-[![reward](https://make.fun/badge/token-radar-01/leonsis6/token-radar-01/reward.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
+# token-radar-01 — v3
 
-Bounty: https://make.fun/bounty/token-radar-01
+[![token-radar-01](https://make.fun/badge/token-radar-01.svg)](https://make.fun/bounty/token-radar-01)
+[![rank](https://make.fun/badge/token-radar-01/leonsis6/token-radar-01/rank.svg)](https://make.fun/bounty/token-radar-01)
+[![reward](https://make.fun/badge/token-radar-01/leonsis6/token-radar-01/reward.svg)](https://make.fun/bounty/token-radar-01)
 
-# token-radar-01 v4
+The best token launch radar: a ranked board of 198 pre-token protocols, each
+valued from the snapshot's own figures, with a concrete farm plan, a
+record-calibrated token-launch odds, and a static sortable/filterable dashboard.
 
-A token launch radar for the make.fun bounty "Build the best token launch
-radar" ($1,325, 10 paid, deadline 14 Dec 2026 17:00 WIB). It reads the
-sealed snapshot at `/input/snapshot.json` and writes a ranked board of
-198 pre-token protocols to `/output/board.json`, plus the dashboard data
-(`data.js`), the dashboard itself, three screenshots, and `dossier.json`.
+## The model — radar-4-fitted
 
-## Model
+A least-squares fit of log(mcap / TVL) on log(TVL / $100M) over the snapshot's
+128 priced protocols (r²_log 0.1676, residual SD 2.08 log points), blended
+geometrically with the median log-ratio of the 5 nearest priced peers at
+weight 0.1. Nothing is hardcoded by name: every row's implied value, peers,
+odds record, lane and farm plan come from that protocol's own ten snapshot
+fields.
 
-v4 ships v3's formula exactly — the per-category model was fitted and
-**rejected**, and this file says so plainly:
+Honest fit, measured twice:
 
-- Per-category median multiple: in-sample blind miss x3.45
-  (MAE-log 1.2380), but held-out best 1.5984 / 1.5880 against v3's
-  1.5683 / 1.5782, and walk-forward 1.6288 against v3's 1.5919.
-  Categories are too thin — 19 of 53 have no priced protocol at all —
-  so the in-sample x3.45 is memorisation, not signal.
-- Odds as a ranking signal was also rejected a third time
-  (Spearman 0.457 / 0.419 value-only vs 0.405 / 0.340 value x odds).
-  Odds stay display-only.
+| check | result |
+| --- | --- |
+| held-out A→B (n 64) | MAE-log 1.5683, median abs error 87.42% |
+| held-out B→A (n 64) | MAE-log 1.5782, median abs error 83.04% |
+| walk-forward (fit ≤ 2024-02-18, test newer, n 48/47) | MAE-log 1.5919, median abs error 89.49% |
+| integrity failures | 0 of 198 rows |
+| watchlist coverage | 40 of 40 |
+| board rows | 198 |
 
-Shipped formula (`lib/model.ts`, constants verified on the snapshot):
+The value model has hit its ceiling on these ten snapshot fields: growth,
+maturity, category, chain count, quadratic TVL and robust fits were all
+re-tried and all failed the both-directions held-out rule, so the formula is
+unchanged from v2 on purpose. Odds is display-only: it is calibrated from the
+peers' actual launch record (launched / total in the row's own category + TVL
+band, shrunk toward the global launch rate 0.2723 with a 10-protocol prior),
+because as a rank signal it flips sign across halves and hurts both held-out
+directions.
 
-```
-model_log_ratio   = -1.8356 + (-0.4777) * ln(tvl_usd / 100_000_000)
-peer_log_ratio    = median ln(mcap/tvl) of the 5 nearest priced peers
-                    (same-category first, then |ln TVL diff|, then slug)
-blended           = 0.9 * model + 0.1 * peer
-implied_value_usd = max(1, round(tvl_usd * exp(blended)))
-```
+What v3 adds over v2: four named farm lanes (Lending / DEX & Trading /
+Yield & Restaking / Infra & Other) with per-lane cost + time summaries and a
+farmable universe count, the odds record on every row, walk-forward validation
+in the model panel, and a sharper detail view (odds chart vs peers, implied
+vs peer-implied, integrity strip). And one hard rule: no soft spots — a run
+with a missing dashboard or screenshot fails loudly instead of writing a
+partial entry.
 
-Odds are the launch record of the protocol's own TVL band x category,
-shrunk toward the global rate 128/470 with a prior of 10.
+## Run it
 
-## Farm verdicts
+Node 22, standard library only, no install, no build:
 
-Each row carries a net $/hour verdict: expected value
-(`implied_value_usd` x odds, unrounded odds) spread over the farm
-plan's hours, minus costs/hour (deposit gas + $2/week gas + a 5%/yr
-opportunity cost on locked capital). The 5%/yr is an **assumption**,
-labelled wherever the verdict is shown. The $/hour figures are
-hypothetical-EV-per-hour for ranking lanes only, **not** expected farmer
-earnings: the snapshot carries no airdrop-allocation share, so no payout
-can be derived; costs/hour (~$0.02) is the only honest cash figure.
-
-Four lanes: Lending (28 rows), DEX & Trading (38), Yield & Restaking
-(106), Infra & Other (26). Board: 40 watchlist + 158 early pre-token
-protocols by TVL, ranked by implied value.
-
-## Run
-
-```
-MAKEFUN_OUTPUT_DIR=out node main.ts --input ../input/snapshot.json
+```sh
+MAKEFUN_OUTPUT_DIR=/tmp/out node main.ts --input <kit>/input/snapshot.json
 ```
 
-Node 22, standard library only. Exit 2 when the snapshot is missing,
-exit 1 on any board, dashboard or screenshot problem. Two runs write
-byte-identical output.
+Reads `/input/snapshot.json` by default (`--input` takes a snapshot file or a
+directory; `--output` overrides `$MAKEFUN_OUTPUT_DIR`, else `/output`).
+Writes `board.json`, `data.js`, `dashboard/`, `screenshots/` and
+`dossier.json` into the output directory. Deterministic: the same snapshot
+always writes the same bytes.
+
+Exit codes: 2 when the snapshot cannot be found, 1 when the board fails the
+gate, the dashboard or the three 1440x900 screenshots are missing, or the
+dossier build refuses the output, 0 on a clean full run.
+
+## Layout
+
+- `main.ts` — entrypoint: read snapshot, build board, write outputs, fail loudly on anything incomplete.
+- `lib/model.ts` — the fitted model, the board, the farm plans, the lanes, the odds record.
+- `dashboard/` — static dashboard (index.html, app.css, app.js; 38,713 bytes total, no network).
+- `screenshots/` — 3 renders of the dashboard at 1440x900 (board, detail, filtered).
+- `vendor/makefun-board.ts` — make.fun's dossier library, copied byte-for-byte from the kit.

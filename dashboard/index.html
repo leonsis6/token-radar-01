@@ -1,109 +1,37 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Token Launch Radar — radar-4-fitted</title>
+<title>Token Radar — pre-token protocols ranked by implied value</title>
 <link rel="stylesheet" href="app.css">
-<script src="../data.js"></script>
-<script src="app.js" defer></script>
 </head>
 <body>
-<header class="mast">
-  <div>
-    <h1>TOKEN LAUNCH RADAR</h1>
-    <p class="sub">Pre-token protocols ranked by implied launch value — TVL model + peer blend, odds display-only.</p>
-  </div>
-  <div class="mast-meta" id="mastMeta"></div>
-</header>
-
-<main>
-  <section class="panel" id="modelPanel" aria-label="Model">
-    <h2>Model</h2>
-    <div id="modelBody" class="model-grid"></div>
-    <p class="note" id="modelNote"></p>
-  </section>
-
-  <section class="panel" aria-label="Farm lanes">
-    <h2>Farm lanes <span class="hint">click a lane to filter the board</span></h2>
-    <div class="lanes" id="lanes"></div>
-  </section>
-
-  <section class="panel" aria-label="Board">
-    <div class="board-head">
-      <h2>Board <span class="hint" id="rowCount"></span></h2>
-      <div class="controls">
-        <input id="q" type="search" placeholder="Search name, slug, category…" aria-label="Search">
-        <select id="laneFilter" aria-label="Lane filter">
-          <option value="">All lanes</option>
-        </select>
-        <select id="tokenFilter" aria-label="Token status filter">
-          <option value="all">All protocols</option>
-          <option value="pretoken">Pre-token only</option>
-          <option value="live">Live tokens only</option>
-        </select>
-        <label class="chk"><input id="watchOnly" type="checkbox"> Watchlist only</label>
-      </div>
-    </div>
-    <div class="legend">Click a column header to sort. Click a row for its detail view.</div>
-    <div class="table-wrap">
-      <table id="board">
-        <thead>
-          <tr>
-            <th data-sort="rank" class="sortable">#</th>
-            <th data-sort="name" class="sortable">Protocol</th>
-            <th data-sort="category" class="sortable">Category</th>
-            <th data-sort="lane" class="sortable">Lane</th>
-            <th data-sort="tvl_usd" class="sortable num">TVL</th>
-            <th data-sort="implied_value_usd" class="sortable num">Implied</th>
-            <th data-sort="odds" class="sortable num">Odds</th>
-            <th data-sort="net" class="sortable num">Net / hour</th>
-            <th class="num">Status</th>
-          </tr>
-        </thead>
-        <tbody id="boardBody"></tbody>
-      </table>
-    </div>
-    <p class="empty" id="emptyMsg" hidden>No rows match this filter.</p>
-  </section>
-
-  <section class="panel detail" id="detail" aria-label="Protocol detail" hidden>
-    <div class="detail-head">
+<header class="masthead">
+  <div class="shell">
+    <div class="masthead-top">
       <div>
-        <h2 id="dName"></h2>
-        <p class="sub" id="dMeta"></p>
+        <p class="eyebrow" id="hs-model">Pre-token radar</p>
+        <h1>Token Radar</h1>
+        <p class="lede">Protocols with no token yet, ranked by a fitted implied value — with
+        a farm plan for each one, grouped into named lanes.</p>
       </div>
-      <button id="dClose" type="button">Back to board ×</button>
+      <dl class="head-stats" id="head-stats"></dl>
     </div>
-    <div class="detail-grid">
-      <div class="dcol">
-        <div class="kpis" id="dKpis"></div>
-        <h3>Launch odds vs peers</h3>
-        <div class="bars" id="dBars"></div>
-        <p class="note" id="dOddsNote"></p>
-        <h3>Integrity</h3>
-        <ul class="checks" id="dChecks"></ul>
-      </div>
-      <div class="dcol">
-        <h3>Farm verdict — net per hour</h3>
-        <div class="verdict" id="dVerdict"></div>
-        <p class="honesty" id="dHonesty"></p>
-        <table class="farm-table" id="dFarm"></table>
-        <h3>Farm steps</h3>
-        <ol class="steps" id="dSteps"></ol>
-      </div>
-    </div>
-  </section>
-
-  <section class="panel" aria-label="Live tokens">
-    <h2>Live tokens <span class="hint">protocols whose token already trades — kept apart from the pre-token board</span></h2>
-    <p class="note" id="liveNote"></p>
-    <div class="live-list" id="liveList"></div>
-  </section>
-
-  <footer class="foot">
-    <p>Implied value = TVL × exp(blended log-ratio); ranking is value-only, odds are display-only. Per-category medians were fitted and rejected on held-out validation — see the model panel. Farm $/hour is a hypothetical-EV ranking signal, not expected earnings: the snapshot carries no airdrop-allocation share, so no payout can be derived.</p>
-  </footer>
+    <nav class="nav" aria-label="Radar views">
+      <a href="#/" data-nav="board">Board</a>
+      <a href="#/lanes" data-nav="lanes">Farm lanes</a>
+      <a href="#/live" data-nav="live">Live tokens</a>
+      <a href="#/method" data-nav="method">Model &amp; method</a>
+    </nav>
+    <p class="source-line" id="hs-source"></p>
+  </div>
+</header>
+<main class="shell page" id="app" aria-live="polite">
+  <p class="muted">Loading the radar snapshot…</p>
 </main>
+<noscript><p class="shell warn">Token Radar needs JavaScript: the snapshot is rendered locally from data.js.</p></noscript>
+<script src="../data.js"></script>
+<script src="app.js"></script>
 </body>
 </html>

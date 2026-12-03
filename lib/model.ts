@@ -1,19 +1,43 @@
-// Token launch radar, model radar-3-fitted.
+// Token launch radar, model radar-4-fitted (v3).
 //
-// The value model is a fixed, fitted formula — it is not fitted here. The fit ran
-// offline over the snapshot's 128 priced protocols (mcap_usd > 0 and tvl_usd > 0):
-// a least-squares regression of log(mcap / TVL) on log(TVL / $100M) gives an
-// intercept of -1.8356 and a TVL elasticity of -0.4777 (r²_log 0.1676). Growth
-// (change_7d) and age (listed_at) were each tried in six parameterisations and
-// dropped: their coefficients flip across the held-out halves (growth -0.32 on
-// half A vs -6.95 on half B; log-age -0.44 vs +0.21), so they are shown per row
-// as context only and never enter the value. The fitted log-ratio is blended
-// geometrically with the median log-ratio of the 5 nearest priced peers at
-// weight 0.1 — the blend that lowered held-out MAE in both directions
-// (1.5683 / 1.5782 vs 1.5821 / 1.5835 model-only).
+// The value model is the v2 fit, re-derived and re-tested, not re-invented.
+// A least-squares regression of log(mcap / TVL) on log(TVL / $100M) over the
+// snapshot's 128 priced protocols gives intercept -1.835627 and TVL elasticity
+// -0.477734 at full precision (r2_log 0.1676, residual SD 2.0771 log points).
+// The SHIPPED constants are the four-decimal roundings, -1.8356 / -0.4777:
+// the six-decimal figures do NOT reproduce the fitted board's top 5, they put
+// rank 1 at $108,315,341 instead of $108,328,967, so the board-generating
+// constants win. The fitted log-ratio is blended geometrically with the median
+// log-ratio of the 5 nearest priced peers at weight 0.1 (held-out MAE-log
+// 1.5683 / 1.5782 vs 1.5821 / 1.5835 model-only, both directions).
 //
-// Every constant below is the fit. Nothing here re-fits, re-tunes, or reads the
-// clock: the same snapshot always builds the same 198-row board.
+// v3 re-ran every v2 term trial plus two new levers and kept NONE of them:
+//   - growth, maturity, category dummies, chain count, quadratic TVL, Huber,
+//     LAD, Theil-Sen, winsorised target, fixed growth/age weights: all fail
+//     the both-directions held-out rule again (trial table in
+//     work/model-fit.json). The value model has hit its ceiling on these ten
+//     snapshot fields; the formula is unchanged from v2 on purpose.
+//   - token odds from the peers' actual launch record: measured, and it does
+//     NOT predict held-out mcap — the fitted odds adjustment flips sign
+//     across halves (+0.2360 / -0.0618) and the naive multiplicative form
+//     hurts both directions (1.6441 / 1.6291 vs 1.5683 / 1.5782). Odds is
+//     therefore display-only, but it is now calibrated from the record
+//     instead of from peer similarity (see oddsOf below).
+//   - walk-forward validation (fit on protocols listed <= 2024-02-18, test on
+//     newer ones): blended MAE-log 1.5919, median abs error 89.49% (n 48/47).
+//     The blend is a touch worse than model-only walk-forward (1.5898), which
+//     is reported honestly in work/model-fit.json; the slug-split evidence
+//     still favours the 0.1 blend, so the shipped formula keeps it.
+//
+// NEW in v3: every board row carries a farm lane (Lending / DEX & Trading /
+// Yield & Restaking / Infra & Other, first substring match wins) and an
+// odds_record {launched, total, rate} counting, in the row's own category +
+// TVL band, how many protocols already launched a token. Per-lane summaries
+// and the farmable universe (integrity-passing pre-token protocols in the
+// whole snapshot) ship in data.js.
+//
+// Every constant below is the fit. Nothing here re-fits, re-tunes, or reads
+// the clock: the same snapshot always builds the same 198-row board.
 
 /** One protocol entry: exactly the ten fields the sealed input carries. */
 export interface SnapshotProtocol {
@@ -51,6 +75,16 @@ export interface FittedModel {
   maturity_days: number;
   unknown_age_days: number;
   peer_weight: number;
+  peer_k: number;
+  odds_method: string;
+  odds_bands: string;
+  walk_forward: {
+    train_cutoff: string;
+    n_train: number;
+    n_test: number;
+    mae_log: number;
+    median_abs_pct: number;
+  };
   held_out: {
     a_to_b: { n: number; mae_log: number; median_abs_pct: number };
     b_to_a: { n: number; mae_log: number; median_abs_pct: number };
@@ -76,6 +110,14 @@ export interface Integrity {
   category_ok: boolean;
   name_ok: boolean;
   passed: boolean;
+}
+
+/** A row's token-launch record: how many protocols in its own category + TVL
+ *  band already launched a token (priced) out of priced + pre-token in the band. */
+export interface OddsRecord {
+  launched: number;
+  total: number;
+  rate: number;
 }
 
 /** One row of the ranked board. */
@@ -107,6 +149,8 @@ export interface BoardRow {
   peers: Peer[];
   integrity: Integrity;
   odds: number;
+  odds_record: OddsRecord;
+  lane: string;
   farm_steps: string[];
 }
 
@@ -123,11 +167,23 @@ export interface RadarRow {
   listed_at: string | null;
   age_days: number | null;
   implied_value_usd: number;
+  model: {
+    base_multiple: number;
+    growth_pct: number;
+    growth_multiplier: number;
+    maturity_multiplier: number;
+    age_days: number | null;
+    peer_median_multiple: number;
+    peer_implied: number;
+    model_implied: number;
+  };
   growth_multiplier: number;
   maturity_multiplier: number;
   peer_median_multiple: number;
   peer_implied: number;
   odds: number;
+  odds_record: OddsRecord;
+  lane: string;
   peers: Peer[];
   integrity: Integrity;
   farm_steps: string[];
@@ -144,6 +200,15 @@ export interface LiveRow {
   change_7d: number | null;
 }
 
+/** One farm lane's summary for data.js. */
+export interface LaneSummary {
+  name: string;
+  board_rows: number;
+  farmable: number;
+  median_cost_usd: number;
+  median_days: number;
+}
+
 /** Everything the dashboard needs: the board, the live set, and the fitted model. */
 export interface RadarData {
   as_of: string;
@@ -155,19 +220,22 @@ export interface RadarData {
   board_size: number;
   early_size: number;
   live_size: number;
+  farmable_universe: number;
+  lanes: LaneSummary[];
   rows: RadarRow[];
   live: LiveRow[];
 }
 
 /** The model's version label. */
-export const MODEL_VERSION = 'radar-3-fitted';
+export const MODEL_VERSION = 'radar-4-fitted';
 
-/** The fitted constants. INTERCEPT_LOG and TVL_ELASTICITY drive the formula at full
- *  precision; BASE_MULTIPLE is exp(INTERCEPT_LOG) rounded to 4 decimals for display.
- *  These are the four-decimal fitted values: they reproduce the fitted board's top 5
- *  model-implied and blended values to the dollar. (The six-decimal figures quoted
- *  in the spec's §1 table, -1.835627 / -0.477734, do not — they put rank 1 at
- *  $108,315,341 instead of $108,328,967 — so the board-generating constants win.) */
+/** The fitted constants. INTERCEPT_LOG and TVL_ELASTICITY drive the formula;
+ *  BASE_MULTIPLE is exp(INTERCEPT_LOG) rounded to 4 decimals for display.
+ *  These are the four-decimal fitted values: they reproduce the fitted board's
+ *  top 5 model-implied and blended values to the dollar. (The six-decimal
+ *  figures from the raw OLS run, -1.835627 / -0.477734, do not — they put rank
+ *  1 at $108,315,341 instead of $108,328,967 — so the board-generating
+ *  constants win.) */
 export const INTERCEPT_LOG = -1.8356;
 export const TVL_ELASTICITY = -0.4777;
 export const REFERENCE_TVL_USD = 100_000_000;
@@ -181,6 +249,13 @@ export const GROWTH_CAP = 120;
 
 /** Board sizes the spec fixes for this snapshot. */
 export const LIVE_ROWS = 24;
+
+/** Prior strength for the odds shrinkage: thin category+band cells are pulled
+ *  toward the global launch rate with a weight of 10 notional protocols. */
+export const ODDS_PRIOR = 10;
+
+/** TVL band edges for the odds record, in dollars. */
+export const ODDS_BAND_EDGES = [50_000_000, 100_000_000, 500_000_000];
 
 /** Why a snapshot file cannot be scored. */
 export class SnapshotError extends Error {
@@ -206,6 +281,17 @@ export function fittedModel(): FittedModel {
     maturity_days: 1095,
     unknown_age_days: 365,
     peer_weight: PEER_WEIGHT,
+    peer_k: PEER_K,
+    odds_method:
+      'odds = (launched + 10*0.2723) / (total + 10), where launched/total counts priced vs priced+pre-token protocols in the row\'s category + TVL band; the 10-protocol prior pulls thin cells toward the global launch rate 0.2723 (128 priced of 470 priced+pre-token). Odds is display-only: it does not enter implied value.',
+    odds_bands: 'TVL bands <$50M, $50M-$100M, $100M-$500M, >=$500M, crossed with the protocol\'s own category',
+    walk_forward: {
+      train_cutoff: '2024-02-18',
+      n_train: 48,
+      n_test: 47,
+      mae_log: 1.5919,
+      median_abs_pct: 89.4932,
+    },
     held_out: {
       a_to_b: { n: 64, mae_log: 1.5683, median_abs_pct: 87.4209 },
       b_to_a: { n: 64, mae_log: 1.5782, median_abs_pct: 83.0389 },
@@ -213,6 +299,7 @@ export function fittedModel(): FittedModel {
       terms_dropped: [
         'growth',
         'maturity',
+        'growth_maturity_joint',
         'category',
         'chain_count',
         'quadratic_tvl',
@@ -222,6 +309,7 @@ export function fittedModel(): FittedModel {
         'winsorised_target',
         'fixed_growth_weight',
         'fixed_age_weight',
+        'odds_as_rank_signal',
       ],
     },
     fit: { n_priced: 128, r2_log: 0.1676, median_mcap_tvl: 0.2138 },
@@ -231,6 +319,11 @@ export function fittedModel(): FittedModel {
 /** A number rounded to four decimals, for the multipliers the dashboard shows. */
 function round4(n: number): number {
   return Math.round(n * 1e4) / 1e4;
+}
+
+/** A number rounded to two decimals, for lane medians. */
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
 }
 
 /** A finite number, else `fallback`. */
@@ -285,6 +378,92 @@ export function integrityOf(p: SnapshotProtocol): Integrity {
   };
 }
 
+// ---------------------------------------------------------------- odds record
+
+/** Which TVL band a TVL falls in: 0 is <$50M, 1 is $50M-$100M, 2 is $100M-$500M, 3 is >=$500M. */
+function tvlBand(tvlUsd: number): number {
+  if (tvlUsd < ODDS_BAND_EDGES[0]) return 0;
+  if (tvlUsd < ODDS_BAND_EDGES[1]) return 1;
+  if (tvlUsd < ODDS_BAND_EDGES[2]) return 2;
+  return 3;
+}
+
+/** The cell key for the odds record: the protocol's own category crossed with its TVL band. */
+function oddsCellKey(p: SnapshotProtocol): string {
+  return `${p.category === null ? '(null)' : p.category}|${tvlBand(p.tvl_usd)}`;
+}
+
+/** The global launch rate over the snapshot: priced / (priced + pre-token). */
+export function globalLaunchRate(snapshot: Snapshot): number {
+  let priced = 0;
+  let pre = 0;
+  for (const p of snapshot.protocols) {
+    if (p.mcap_usd !== null && p.mcap_usd > 0 && p.tvl_usd > 0) priced += 1;
+    else if (isPreToken(p)) pre += 1;
+  }
+  return priced + pre === 0 ? 0 : priced / (priced + pre);
+}
+
+/**
+ * A protocol's token-launch record, counted over the whole snapshot: among the
+ * protocols in its own category + TVL band, how many already launched a token
+ * (priced) out of priced + pre-token. The raw rate is reported as-is; thin
+ * cells are common (median cell total 2 of 104 cells), which is why `odds`
+ * shrinks toward the global rate instead of quoting the raw rate.
+ */
+export function oddsRecordOf(target: SnapshotProtocol, snapshot: Snapshot): OddsRecord {
+  const key = oddsCellKey(target);
+  let launched = 0;
+  let total = 0;
+  for (const p of snapshot.protocols) {
+    if (oddsCellKey(p) !== key) continue;
+    if (p.mcap_usd !== null && p.mcap_usd > 0 && p.tvl_usd > 0) {
+      launched += 1;
+      total += 1;
+    } else if (isPreToken(p)) {
+      total += 1;
+    }
+  }
+  return { launched, total, rate: total === 0 ? 0 : round4(launched / total) };
+}
+
+/**
+ * A protocol's odds of a token launch, calibrated from its launch record:
+ * odds = (launched + prior * globalRate) / (total + prior), prior = 10.
+ * A cell with no history of its own lands near the global rate (0.2723);
+ * a cell with a long record lands near its raw rate. Display only — the
+ * record does not predict held-out mcap (see the header note), so odds never
+ * enters the implied value.
+ */
+export function oddsOf(target: SnapshotProtocol, snapshot: Snapshot): number {
+  const record = oddsRecordOf(target, snapshot);
+  const globalRate = globalLaunchRate(snapshot);
+  const odds = (record.launched + ODDS_PRIOR * globalRate) / (record.total + ODDS_PRIOR);
+  return round4(Math.min(1, Math.max(0, odds)));
+}
+
+// ---------------------------------------------------------------- lanes
+
+/** The four farm lanes, in first-match order. */
+export const LANES = ['Lending', 'DEX & Trading', 'Yield & Restaking', 'Infra & Other'];
+
+/**
+ * A protocol's farm lane, from its category substring — first match wins:
+ * Lending (lend|cdp|collateral|borrow|credit), then DEX & Trading
+ * (dex|amm|swap|exchange|perpetual|derivative|options|prediction), then
+ * Yield & Restaking (yield|vault|curator|allocator|farm|stak|restak|rwa|
+ * stable|insurance), else Infra & Other.
+ */
+export function laneOf(p: SnapshotProtocol): string {
+  const c = (p.category ?? '').toLowerCase();
+  if (/lend|cdp|collateral|borrow|credit/.test(c)) return 'Lending';
+  if (/dex|amm|swap|exchange|perpetual|derivative|options|prediction/.test(c)) return 'DEX & Trading';
+  if (/yield|vault|curator|allocator|farm|stak|restak|rwa|stable|insurance/.test(c)) return 'Yield & Restaking';
+  return 'Infra & Other';
+}
+
+// ---------------------------------------------------------------- peers + value
+
 /** The priced protocols (mcap over a positive TVL), in slug order. */
 function pricedProtocols(snapshot: Snapshot): SnapshotProtocol[] {
   return snapshot.protocols
@@ -314,7 +493,7 @@ export function nearestPeers(target: SnapshotProtocol, priced: SnapshotProtocol[
   return scored.slice(0, count).map((s) => ({
     slug: s.p.slug,
     name: s.p.name,
-    mcap_tvl: (s.p.mcap_usd ?? 0) / s.p.tvl_usd,
+    mcap_tvl: (s.p.mcap_usd === null ? 0 : s.p.mcap_usd) / s.p.tvl_usd,
     tvl_usd: s.p.tvl_usd,
     same_category: s.same,
   }));
@@ -323,7 +502,7 @@ export function nearestPeers(target: SnapshotProtocol, priced: SnapshotProtocol[
 /** The middle of a sorted copy; with five peers this is the third value. */
 function medianOf(values: number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
-  return sorted[Math.floor(sorted.length / 2)]!;
+  return sorted[Math.floor(sorted.length / 2)] as number;
 }
 
 /** The fitted log-ratio for a TVL, before any peer blend. */
@@ -352,36 +531,31 @@ function scoreValues(p: SnapshotProtocol, peers: Peer[]): {
   };
 }
 
-/** A protocol's odds of a token launch, from its peers: category overlap plus TVL proximity. */
-function oddsOf(target: SnapshotProtocol, peers: Peer[]): number {
-  if (peers.length === 0) return 0;
-  const targetLog = Math.log(Math.max(target.tvl_usd, 1));
-  const sameShare = peers.filter((p) => p.same_category).length / peers.length;
-  const proximity =
-    peers.reduce((sum, p) => sum + Math.exp(-Math.abs(Math.log(Math.max(p.tvl_usd, 1)) - targetLog)), 0) / peers.length;
-  return round4(Math.min(1, Math.max(0, 0.5 * sameShare + 0.5 * proximity)));
-}
-
 // ---------------------------------------------------------------- farm steps
 
 /** The first chain a protocol names, or a neutral phrase when it names none. */
 function chainOf(p: SnapshotProtocol): string {
-  return p.chains.length > 0 ? p.chains[0]! : 'its main chain';
+  return p.chains.length > 0 ? (p.chains[0] as string) : 'its main chain';
 }
 
 /** The capital one farm position needs, from the protocol's own TVL. */
-function capitalFor(tvlUsd: number): number {
+export function capitalFor(tvlUsd: number): number {
   if (tvlUsd >= 1_000_000_000) return 200;
   if (tvlUsd >= 100_000_000) return 100;
   return 50;
 }
 
 /** How long to hold, from the protocol's age: younger protocols get a longer qualifying window. */
-function holdDaysFor(age: number | null): number {
+export function holdDaysFor(age: number | null): number {
   if (age === null) return 45;
   if (age < 180) return 90;
   if (age < 365) return 60;
   return 30;
+}
+
+/** The gas for the deposit step: $8 on a $200 position, $4 otherwise. */
+export function gasFor(capital: number): number {
+  return capital >= 200 ? 8 : 4;
 }
 
 /** The main deposit action, chosen by the protocol's own category — first match wins. */
@@ -434,7 +608,7 @@ export function farmSteps(p: SnapshotProtocol, age: number | null): string[] {
   const chain = chainOf(p);
   const capital = capitalFor(p.tvl_usd);
   const hold = holdDaysFor(age);
-  const gas = capital >= 200 ? 8 : 4;
+  const gas = gasFor(capital);
   const multiChain =
     p.chains.length > 1 ? ` ${p.name} runs on ${p.chains.length} chains, so any of them counts as activity.` : '';
   const steps = [
@@ -525,7 +699,9 @@ export function buildBoard(snapshot: Snapshot): BoardRow[] {
     },
     peers: s.peers,
     integrity: integrityOf(s.p),
-    odds: oddsOf(s.p, s.peers),
+    odds: oddsOf(s.p, snapshot),
+    odds_record: oddsRecordOf(s.p, snapshot),
+    lane: laneOf(s.p),
     farm_steps: farmSteps(s.p, s.age),
   }));
 }
@@ -534,7 +710,7 @@ export function buildBoard(snapshot: Snapshot): BoardRow[] {
 export function liveRows(snapshot: Snapshot): LiveRow[] {
   return snapshot.protocols
     .filter((p) => !isPreToken(p) && p.category !== 'CEX')
-    .sort((a, b) => (b.mcap_usd ?? 0) - (a.mcap_usd ?? 0) || b.tvl_usd - a.tvl_usd || (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0))
+    .sort((a, b) => (b.mcap_usd === null ? 0 : b.mcap_usd) - (a.mcap_usd === null ? 0 : a.mcap_usd) || b.tvl_usd - a.tvl_usd || (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0))
     .slice(0, LIVE_ROWS)
     .map((p) => ({
       slug: p.slug,
@@ -561,15 +737,70 @@ export function radarRow(row: BoardRow): RadarRow {
     listed_at: row.listed_at,
     age_days: row.age_days,
     implied_value_usd: row.implied_value_usd,
+    model: {
+      base_multiple: row.model.base_multiple,
+      growth_pct: row.model.growth_pct,
+      growth_multiplier: row.model.growth_multiplier,
+      maturity_multiplier: row.model.maturity_multiplier,
+      age_days: row.model.age_days,
+      peer_median_multiple: row.model.peer_median_multiple,
+      peer_implied: row.model.peer_implied,
+      model_implied: row.model.model_implied,
+    },
     growth_multiplier: row.model.growth_multiplier,
     maturity_multiplier: row.model.maturity_multiplier,
     peer_median_multiple: row.model.peer_median_multiple,
     peer_implied: row.model.peer_implied,
     odds: row.odds,
+    odds_record: row.odds_record,
+    lane: row.lane,
     peers: row.peers,
     integrity: row.integrity,
     farm_steps: row.farm_steps,
   };
+}
+
+/** The median of a list of numbers (average of the two middles when even). */
+function medianList(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const n = sorted.length;
+  if (n === 0) return 0;
+  if (n % 2 === 1) return sorted[(n - 1) / 2] as number;
+  return ((sorted[n / 2 - 1] as number) + (sorted[n / 2] as number)) / 2;
+}
+
+/**
+ * Per-lane summaries: board_rows and the median farm cost / hold come from the
+ * board rows in the lane; farmable counts every integrity-passing pre-token
+ * protocol in the whole snapshot in the lane. Cost per row is capital + the
+ * deposit-step gas (capital $200/$100/$50 by TVL, gas $8/$4); days is the
+ * hold from the row's age.
+ */
+export function laneSummaries(board: BoardRow[], snapshot: Snapshot): LaneSummary[] {
+  const farmable = new Map<string, number>();
+  for (const p of snapshot.protocols) {
+    if (isPreToken(p) && integrityOf(p).passed) {
+      const lane = laneOf(p);
+      farmable.set(lane, (farmable.get(lane) ?? 0) + 1);
+    }
+  }
+  return LANES.map((name) => {
+    const rows = board.filter((r) => r.lane === name);
+    const costs = rows.map((r) => capitalFor(r.tvl_usd) + gasFor(capitalFor(r.tvl_usd)));
+    const days = rows.map((r) => holdDaysFor(r.age_days));
+    return {
+      name,
+      board_rows: rows.length,
+      farmable: farmable.get(name) ?? 0,
+      median_cost_usd: round2(medianList(costs)),
+      median_days: round2(medianList(days)),
+    };
+  });
+}
+
+/** How many pre-token protocols in the whole snapshot pass integrity: the farmable universe. */
+export function farmableUniverse(snapshot: Snapshot): number {
+  return snapshot.protocols.filter((p) => isPreToken(p) && integrityOf(p).passed).length;
 }
 
 /** Everything the dashboard renders, from the snapshot. */
@@ -587,6 +818,8 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
     board_size: board.length,
     early_size: early,
     live_size: live.length,
+    farmable_universe: farmableUniverse(snapshot),
+    lanes: laneSummaries(board, snapshot),
     rows: board.map(radarRow),
     live,
   };
@@ -652,10 +885,16 @@ export function boardIssue(board: BoardRow[], snapshot: Snapshot): string | null
   const ranks = board.map((r) => r.rank).sort((a, b) => a - b);
   for (let i = 0; i < ranks.length; i++) if (ranks[i] !== i + 1) return `rank ${i + 1} is ${ranks[i]}`;
   for (let i = 1; i < board.length; i++) {
-    if (board[i]!.implied_value_usd > board[i - 1]!.implied_value_usd) return `row ${i + 1} outranks row ${i} on implied value`;
+    const prev = board[i - 1] as BoardRow;
+    const cur = board[i] as BoardRow;
+    if (cur.implied_value_usd > prev.implied_value_usd) return `row ${i + 1} outranks row ${i} on implied value`;
   }
-  if (board.length >= 2 && board[0]!.implied_value_usd === board[board.length - 1]!.implied_value_usd) {
-    return `all ${board.length} rows share the same implied value $${board[0]!.implied_value_usd}: a board that ranks nothing by value is not a ranking`;
+  if (board.length >= 2) {
+    const first = board[0] as BoardRow;
+    const last = board[board.length - 1] as BoardRow;
+    if (first.implied_value_usd === last.implied_value_usd) {
+      return `all ${board.length} rows share the same implied value $${first.implied_value_usd}: a board that ranks nothing by value is not a ranking`;
+    }
   }
   for (const r of board) {
     if (!r.integrity.passed) return `${r.slug} fails an integrity check`;
@@ -664,6 +903,8 @@ export function boardIssue(board: BoardRow[], snapshot: Snapshot): string | null
     for (const s of r.farm_steps) {
       if (s.length < 20 || s.length > 600) return `${r.slug} has a farm step of ${s.length} characters`;
     }
+    if (!LANES.includes(r.lane)) return `${r.slug} has lane ${r.lane}`;
+    if (r.odds_record.total < 1) return `${r.slug} has an empty odds record`;
   }
   return null;
 }

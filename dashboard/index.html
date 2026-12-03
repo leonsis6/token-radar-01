@@ -8,21 +8,24 @@
 </head>
 <body>
 <header class="masthead">
-  <div class="shell masthead-row">
-    <div class="masthead-copy">
-      <p class="eyebrow">Pre-token radar · model radar-3-fitted</p>
-      <h1>Token Radar</h1>
-      <p class="lede">Protocols that record no token yet, ranked by a fitted implied value — with a farm plan for each one.</p>
+  <div class="shell">
+    <div class="masthead-top">
+      <div>
+        <p class="eyebrow" id="hs-model">Pre-token radar</p>
+        <h1>Token Radar</h1>
+        <p class="lede">Protocols with no token yet, ranked by a fitted implied value — with
+        a farm plan for each one, grouped into named lanes.</p>
+      </div>
+      <dl class="head-stats" id="head-stats"></dl>
     </div>
-    <dl class="head-stats">
-      <div><dt>Snapshot</dt><dd id="hs-asof">—</dd></div>
-      <div><dt>Watchlist</dt><dd id="hs-watch">—</dd></div>
-      <div><dt>Board</dt><dd id="hs-board">—</dd></div>
-      <div><dt>Early rows</dt><dd id="hs-early">—</dd></div>
-      <div><dt>Live tokens</dt><dd id="hs-live">—</dd></div>
-    </dl>
+    <nav class="nav" aria-label="Radar views">
+      <a href="#/" data-nav="board">Board</a>
+      <a href="#/lanes" data-nav="lanes">Farm lanes</a>
+      <a href="#/live" data-nav="live">Live tokens</a>
+      <a href="#/method" data-nav="method">Model &amp; method</a>
+    </nav>
+    <p class="source-line" id="hs-source"></p>
   </div>
-  <p class="shell source-line" id="hs-source"></p>
 </header>
 <main class="shell page" id="app" aria-live="polite">
   <p class="muted">Loading the radar snapshot…</p>

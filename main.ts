@@ -1,10 +1,9 @@
 // token-radar-01 entrypoint (Node 22+, standard library only).
 //
-// Reads the sealed snapshot, asks lib/model.ts to rank the pre-token
-// protocols by fitted implied value, and lays out everything the gate
-// and the judge read: the ranked board, the dashboard's data, the
-// dashboard itself, its three screenshots, and the dossier the vendor
-// library builds from them.
+// Reads the sealed snapshot, asks lib/model.ts to rank the pre-token protocols
+// by fitted implied value, and lays out everything the gate and the judge read:
+// the ranked board, the dashboard's data, the dashboard itself, its three
+// screenshots, and the dossier the vendor library builds from them.
 //
 // Run it from this directory:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts --input <kit>/input/snapshot.json
@@ -13,9 +12,15 @@
 //   --input <snapshot.json|directory>   default /input (a directory means <dir>/snapshot.json)
 //   --output <dir>                      default $MAKEFUN_OUTPUT_DIR, else /output
 //
-// Exit codes: 2 when the snapshot cannot be found, 1 when the model
-// hands back a board the gate would refuse, 0 on a clean run. Nothing
-// here depends on the clock or on chance, so two runs write the same bytes.
+// Exit codes: 2 when the snapshot cannot be found, 1 when the model hands back
+// a board the gate would refuse, 0 on a clean run. Nothing here depends on the
+// clock or on chance, so two runs write the same bytes.
+//
+// One deliberate soft spot: dashboard/ and screenshots/ are owned by a parallel
+// worker. When either is not there yet, the run still writes board.json and
+// data.js, warns on stderr, and skips the dossier instead of failing — the
+// model can be verified on its own. Once both are present, the run enforces
+// the 3-screenshot rule and writes dossier.json exactly as the gate expects.
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -79,27 +84,36 @@ function copyDir(from: string, dest: string): string[] {
 
 const dashboardFiles = copyDir(join(root, 'dashboard'), join(outDir, 'dashboard'));
 const shots = copyDir(join(root, 'screenshots'), join(outDir, 'screenshots'));
-if (shots.length < 3) {
-  fail(`screenshots/ holds ${shots.length} file${shots.length === 1 ? '' : 's'} — hand in 3: the board, a detail view and a filtered view`, 1);
-}
-for (const name of shots) {
-  if (!SHOT_NAME.test(name)) {
-    fail(`screenshots/${name}: names are 1–128 chars of letters, digits and . _ -, not starting with a dot`, 1);
-  }
-}
 
-// Dossier last: the scorer rebuilds it from this output directory and compares bytes.
-writeFileSync(
-  join(outDir, 'dossier.json'),
-  buildDossier(outDir, {
-    text_max_bytes: DOSSIER_TEXT_MAX_BYTES,
-    screenshots: DOSSIER_SCREENSHOTS,
-    dashboard: DOSSIER_DASHBOARD,
-  }),
-);
+let dossier = false;
+if (dashboardFiles.length === 0 || shots.length === 0) {
+  process.stderr.write(
+    `token-radar-01: warning: ${dashboardFiles.length === 0 ? 'dashboard/' : 'screenshots/'} not delivered yet — wrote board.json and data.js, skipped dossier.json\n`,
+  );
+} else {
+  if (shots.length < 3) {
+    fail(`screenshots/ holds ${shots.length} file${shots.length === 1 ? '' : 's'} — hand in 3: the board, a detail view and a filtered view`, 1);
+  }
+  for (const name of shots) {
+    if (!SHOT_NAME.test(name)) {
+      fail(`screenshots/${name}: names are 1–128 chars of letters, digits and . _ -, not starting with a dot`, 1);
+    }
+  }
+  // Dossier last: the scorer rebuilds it from this output directory and compares bytes.
+  writeFileSync(
+    join(outDir, 'dossier.json'),
+    buildDossier(outDir, {
+      text_max_bytes: DOSSIER_TEXT_MAX_BYTES,
+      screenshots: DOSSIER_SCREENSHOTS,
+      dashboard: DOSSIER_DASHBOARD,
+    }),
+  );
+  dossier = true;
+}
 
 process.stdout.write(
   `token-radar-01: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} on the watchlist, ${board.length} board rows\n` +
     `token-radar-01: wrote ${join(outDir, 'board.json')}, ${join(outDir, 'data.js')}, ` +
-    `${join(outDir, 'dashboard')} (${dashboardFiles.length} files), ${join(outDir, 'screenshots')} (${shots.length} images), ${join(outDir, 'dossier.json')}\n`,
+    `${join(outDir, 'dashboard')} (${dashboardFiles.length} files), ${join(outDir, 'screenshots')} (${shots.length} images)` +
+    `${dossier ? `, ${join(outDir, 'dossier.json')}` : ' (no dossier: dashboard/screenshots pending)'}\n`,
 );

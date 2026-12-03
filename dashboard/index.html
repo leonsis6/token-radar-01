@@ -7,27 +7,27 @@
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<header class="mast">
-  <div class="wrap mast-in">
-    <div>
-      <p class="kicker">Pre-token radar</p>
+<header class="masthead">
+  <div class="shell masthead-row">
+    <div class="masthead-copy">
+      <p class="eyebrow">Pre-token radar · model radar-3-fitted</p>
       <h1>Token Radar</h1>
-      <p class="mast-sub">Protocols that record no token yet, ranked by modelled implied value.</p>
+      <p class="lede">Protocols that record no token yet, ranked by a fitted implied value — with a farm plan for each one.</p>
     </div>
-    <dl class="mast-stats">
-      <div><dt>Snapshot</dt><dd id="stat-asof">—</dd></div>
-      <div><dt>Watchlist</dt><dd id="stat-watch">—</dd></div>
-      <div><dt>Board</dt><dd id="stat-board">—</dd></div>
-      <div><dt>Early rows</dt><dd id="stat-early">—</dd></div>
-      <div><dt>Live tokens</dt><dd id="stat-live">—</dd></div>
+    <dl class="head-stats">
+      <div><dt>Snapshot</dt><dd id="hs-asof">—</dd></div>
+      <div><dt>Watchlist</dt><dd id="hs-watch">—</dd></div>
+      <div><dt>Board</dt><dd id="hs-board">—</dd></div>
+      <div><dt>Early rows</dt><dd id="hs-early">—</dd></div>
+      <div><dt>Live tokens</dt><dd id="hs-live">—</dd></div>
     </dl>
   </div>
-  <p class="wrap src" id="stat-source"></p>
+  <p class="shell source-line" id="hs-source"></p>
 </header>
-<main class="wrap" id="app" aria-live="polite">
-  <p class="loading">Loading the radar snapshot…</p>
+<main class="shell page" id="app" aria-live="polite">
+  <p class="muted">Loading the radar snapshot…</p>
 </main>
-<noscript><p class="wrap err">Token Radar needs JavaScript: the snapshot is rendered locally from data.js.</p></noscript>
+<noscript><p class="shell warn">Token Radar needs JavaScript: the snapshot is rendered locally from data.js.</p></noscript>
 <script src="../data.js"></script>
 <script src="app.js"></script>
 </body>

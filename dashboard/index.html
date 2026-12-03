@@ -1,36 +1,144 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Token Radar — pre-token protocols ranked by implied value</title>
+<title>Token Launch Radar — token-radar-01</title>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
 <header class="masthead">
-  <div class="shell">
-    <div class="masthead-top">
-      <div>
-        <p class="eyebrow" id="hs-model">Pre-token radar</p>
-        <h1>Token Radar</h1>
-        <p class="lede">Protocols with no token yet, ranked by a fitted implied value — with
-        a farm plan for each one, grouped into named lanes.</p>
-      </div>
-      <dl class="head-stats" id="head-stats"></dl>
-    </div>
-    <nav class="nav" aria-label="Radar views">
-      <a href="#/" data-nav="board">Board</a>
-      <a href="#/lanes" data-nav="lanes">Farm lanes</a>
-      <a href="#/live" data-nav="live">Live tokens</a>
-      <a href="#/method" data-nav="method">Model &amp; method</a>
-    </nav>
-    <p class="source-line" id="hs-source"></p>
+  <div class="mast-in">
+    <p class="kicker">MAKE.FUN &middot; TOKEN-RADAR-01 &middot; V5</p>
+    <h1>Token Launch Radar</h1>
+    <p class="lede">Every protocol in the snapshot, ranked by the implied value its token
+    would carry if its record stayed as it is. Pre-token protocols first —
+    that is the radar. Protocols whose token already trades are marked,
+    separated, and never mixed into the pre-token view.</p>
+    <p class="meta">Snapshot as of <span id="asOf">—</span> &middot;
+    <span id="rowCount">—</span> protocols &middot;
+    <span id="preCount">—</span> pre-token &middot; Model v3 (kept)</p>
   </div>
 </header>
-<main class="shell page" id="app" aria-live="polite">
-  <p class="muted">Loading the radar snapshot…</p>
+
+<main>
+  <section class="panel" aria-label="Board controls">
+    <div class="controls">
+      <label class="ctl grow">Search
+        <input id="q" type="search" placeholder="Name, slug or category…" autocomplete="off">
+      </label>
+      <label class="ctl">Category
+        <select id="cat"><option value="">All categories</option></select>
+      </label>
+      <label class="ctl">Lane
+        <select id="lane"><option value="">All lanes</option>
+          <option>Lending</option><option>DEX &amp; Trading</option>
+          <option>Yield &amp; Restaking</option><option>Infra &amp; Other</option>
+        </select>
+      </label>
+      <fieldset class="ctl token-toggle" aria-label="Token status">
+        <legend>Token status</legend>
+        <div class="seg" id="tokenSeg">
+          <button type="button" data-token="pre" class="on" aria-pressed="true">Pre-token</button>
+          <button type="button" data-token="trading" aria-pressed="false">Trading</button>
+          <button type="button" data-token="all" aria-pressed="false">All</button>
+        </div>
+      </fieldset>
+    </div>
+    <p class="hint" id="resultLine">—</p>
+    <div class="table-wrap">
+      <table id="board">
+        <colgroup>
+          <col style="width:4%"><col style="width:14%"><col style="width:12%">
+          <col style="width:13%"><col style="width:8%"><col style="width:7%">
+          <col style="width:7%"><col style="width:9%"><col style="width:11%">
+          <col style="width:8%"><col style="width:7%">
+        </colgroup>
+        <thead><tr>
+          <th data-sort="rank" class="num">Rank</th>
+          <th data-sort="name">Protocol</th>
+          <th data-sort="category">Category</th>
+          <th data-sort="lane">Lane</th>
+          <th data-sort="tvl" class="num">TVL</th>
+          <th data-sort="change" class="num">7d</th>
+          <th data-sort="age" class="num">Age</th>
+          <th data-sort="token">Token</th>
+          <th data-sort="value" class="num">Implied value</th>
+          <th data-sort="odds" class="num">Launch odds*</th>
+          <th class="num">Farm cost</th>
+        </tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <div class="pager">
+      <button type="button" id="prev">← Prev</button>
+      <span id="pageInfo">Page — of —</span>
+      <button type="button" id="next">Next →</button>
+      <span class="page-note">50 rows a page. Click a row for its detail and farm plan.</span>
+    </div>
+  </section>
+
+  <section class="panel detail" id="detail" aria-label="Protocol detail">
+    <h2>Protocol detail</h2>
+    <div id="detailBody"><p class="muted">Select a row in the board to see its implied
+    value, odds against its peers, TVL, 7-day change, age, and its costed farm plan.</p></div>
+  </section>
+
+  <section class="panel" aria-label="Methodology">
+    <h2>How the radar works</h2>
+    <div class="cols">
+      <div>
+        <h3>Value model (v3, kept)</h3>
+        <p class="formula">implied&nbsp;=&nbsp;TVL &times; exp(0.9 &middot; model&nbsp;+&nbsp;0.1 &middot; peer)</p>
+        <p>model&nbsp;=&nbsp;&minus;1.8356 &minus; 0.4777 &middot; ln(TVL / 100,000,000)<br>
+        peer&nbsp;=&nbsp;median ln(mcap / TVL) over the 5 nearest priced peers
+        (same category first, then TVL distance, then slug).</p>
+        <table class="consts"><tbody>
+          <tr><th>Intercept</th><td>&minus;1.8356</td></tr>
+          <tr><th>TVL elasticity</th><td>&minus;0.4777</td></tr>
+          <tr><th>Reference TVL</th><td>$100,000,000</td></tr>
+          <tr><th>Base multiple (display)</th><td>0.1595</td></tr>
+          <tr><th>Peer weight / K</th><td>0.10 / 5</td></tr>
+        </tbody></table>
+        <p>Held-out 2x MAE-log (slug-sorted A/B, 64/64):
+        <strong id="heldOut">1.5683 / 1.5782</strong>.
+        Walk-forward (fit to 2024-02-18, train 48 / test 47):
+        <strong id="walkFwd">1.5919</strong>.</p>
+      </div>
+      <div>
+        <h3>Launch odds — display only</h3>
+        <p>Odds come from TVL band (&lt;$50M / $50–100M / $100–500M / &ge;$500M)
+        crossed with the protocol&rsquo;s own category, smoothed toward the
+        global launch rate 0.2723 (128 launched of 470): odds =
+        (launched + 10 &times; 0.2723) / (total + 10). Board range
+        0.1164–0.4403. Odds are shown for context only. They never set a
+        rank and never drive a farm decision.</p>
+        <h3>Farm plans</h3>
+        <p>Every row carries 3–12 concrete steps with what they cost and how
+        long they take: a total cost in dollars and a hold in days. Capital
+        $200 at TVL &ge; $1B, $100 at &ge; $100M, else $50; hold 45 days when
+        age is unknown, 90 when age &lt; 180 days, 60 when &lt; 365 days,
+        else 30. Pre-token rows get airdrop-farm steps; rows whose token
+        already trades get post-token steps (provide liquidity, stake,
+        governance) instead.</p>
+        <h3>What was tried and rejected</h3>
+        <p>Per-category medians were fitted and rejected: in-sample they
+        looked strong (x3.45) but collapsed out of sample — held-out best
+        1.5984 / 1.5880 against the v3 control 1.5683 / 1.5782, worse in
+        both directions and in walk-forward. The v3 formula above stays.
+        Odds-based ranking was also rejected three times on held-out tests.</p>
+      </div>
+    </div>
+    <h3>Farm lanes</h3>
+    <table class="consts" id="lanes"><thead><tr><th>Lane</th><th>Rows</th>
+    <th>Median cost</th><th>Median hold</th></tr></thead><tbody></tbody></table>
+    <p class="fine">* Odds are a display-only context figure, not a ranking input.
+    Implied value is this entry&rsquo;s own claim from the snapshot&rsquo;s figures
+    (TVL, 7-day change, age with no token); it is not a prediction of whether
+    or when a token launches. A protocol is shown as pre-token when its record
+    carries no token — the record is not proof it has none.</p>
+  </section>
 </main>
-<noscript><p class="shell warn">Token Radar needs JavaScript: the snapshot is rendered locally from data.js.</p></noscript>
 <script src="../data.js"></script>
 <script src="app.js"></script>
 </body>

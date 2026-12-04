@@ -1,84 +1,72 @@
-[![make.fun · token-radar-01](https://make.fun/badge/token-radar-01.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
-[![rank](https://make.fun/badge/token-radar-01/leonsis6/token-radar-01/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
-[![reward](https://make.fun/badge/token-radar-01/leonsis6/token-radar-01/reward.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
-Bounty: https://make.fun/bounty/token-radar-01
+# token-radar-01 — v3
 
-# Token Launch Radar — v5
+[![token-radar-01](https://make.fun/badge/token-radar-01.svg)](https://make.fun/bounty/token-radar-01)
+[![rank](https://make.fun/badge/token-radar-01/leonsis6/token-radar-01/rank.svg)](https://make.fun/bounty/token-radar-01)
+[![reward](https://make.fun/badge/token-radar-01/leonsis6/token-radar-01/reward.svg)](https://make.fun/bounty/token-radar-01)
 
-A token launch radar over all 758 protocols in the snapshot (as of
-2026-11-14, watchlist floor $50M), ranked by the implied value a token
-would carry if each protocol's record stayed as it is. The board defaults
-to the pre-token view; protocols whose token already trades are marked,
-separated, and shown only under the Trading / All toggle.
+The best token launch radar: a ranked board of 198 pre-token protocols, each
+valued from the snapshot's own figures, with a concrete farm plan, a
+record-calibrated token-launch odds, and a static sortable/filterable dashboard.
 
-What v5 carries:
+## The model — radar-4-fitted
 
-- **758-row board** — every protocol in the snapshot, ranks 1..758 exactly
-  once, implied value non-increasing with rank, all 40 watchlist protocols
-  covered.
-- **Fitted value model (v3, kept)** — `implied = TVL * exp(0.9 * model +
-  0.1 * peer)`, with `model = -1.8356 - 0.4777 * ln(TVL / 100,000,000)`
-  and `peer` the median ln(mcap / TVL) over the 5 nearest priced peers
-  (same category first, then TVL distance, then slug). Held-out 2x
-  MAE-log 1.5683 / 1.5782; walk-forward 1.5919.
-- **Calibrated odds, display only** — TVL band crossed with own category,
-  smoothed toward the global launch rate 0.2723 (128 launched of 470).
-  Board range 0.1164–0.4159. Odds never set a rank and never drive a
-  farm decision.
-- **Costed farm plans** — every row carries 3–12 concrete steps with a
-  total cost in dollars and a hold in days. Pre-token rows get
-  airdrop-farm steps; trading-token rows get post-token steps (provide
-  liquidity, stake, governance participation).
-- **Dashboard** — sortable board (rank, value, TVL, odds), text / category /
-  lane / token-status filters, a detail view per protocol (implied value,
-  odds against category peers, TVL, 7-day change, age, farm plan), and a
-  methodology panel. 50 rows a page, so the full 758-row board renders
-  fast. No network references in the dashboard source.
+A least-squares fit of log(mcap / TVL) on log(TVL / $100M) over the snapshot's
+128 priced protocols (r²_log 0.1676, residual SD 2.08 log points), blended
+geometrically with the median log-ratio of the 5 nearest priced peers at
+weight 0.1. Nothing is hardcoded by name: every row's implied value, peers,
+odds record, lane and farm plan come from that protocol's own ten snapshot
+fields.
 
-## Build / run
+Honest fit, measured twice:
 
-Requires Node.js 22.18 or later, standard library only.
+| check | result |
+| --- | --- |
+| held-out A→B (n 64) | MAE-log 1.5683, median abs error 87.42% |
+| held-out B→A (n 64) | MAE-log 1.5782, median abs error 83.04% |
+| walk-forward (fit ≤ 2024-02-18, test newer, n 48/47) | MAE-log 1.5919, median abs error 89.49% |
+| integrity failures | 0 of 198 rows |
+| watchlist coverage | 40 of 40 |
+| board rows | 198 |
+
+The value model has hit its ceiling on these ten snapshot fields: growth,
+maturity, category, chain count, quadratic TVL and robust fits were all
+re-tried and all failed the both-directions held-out rule, so the formula is
+unchanged from v2 on purpose. Odds is display-only: it is calibrated from the
+peers' actual launch record (launched / total in the row's own category + TVL
+band, shrunk toward the global launch rate 0.2723 with a 10-protocol prior),
+because as a rank signal it flips sign across halves and hurts both held-out
+directions.
+
+What v3 adds over v2: four named farm lanes (Lending / DEX & Trading /
+Yield & Restaking / Infra & Other) with per-lane cost + time summaries and a
+farmable universe count, the odds record on every row, walk-forward validation
+in the model panel, and a sharper detail view (odds chart vs peers, implied
+vs peer-implied, integrity strip). And one hard rule: no soft spots — a run
+with a missing dashboard or screenshot fails loudly instead of writing a
+partial entry.
+
+## Run it
+
+Node 22, standard library only, no install, no build:
 
 ```sh
-mkdir -p out
-MAKEFUN_OUTPUT_DIR=out node main.ts --input <snapshot>
+MAKEFUN_OUTPUT_DIR=/tmp/out node main.ts --input <kit>/input/snapshot.json
 ```
 
-`main.ts` reads the snapshot from `--input` (default `/input/snapshot.json`)
-and writes to `$MAKEFUN_OUTPUT_DIR` (default `/output`): `board.json`,
-`data.js`, `dashboard/`, `screenshots/`, and `dossier.json`. Runs are
-deterministic — two runs write byte-identical outputs. The program exits
-non-zero on a missing snapshot, an invalid board, missing dashboard files,
-or a wrong screenshot count/size.
+Reads `/input/snapshot.json` by default (`--input` takes a snapshot file or a
+directory; `--output` overrides `$MAKEFUN_OUTPUT_DIR`, else `/output`).
+Writes `board.json`, `data.js`, `dashboard/`, `screenshots/` and
+`dossier.json` into the output directory. Deterministic: the same snapshot
+always writes the same bytes.
 
-To view the dashboard locally, open the generated `output/dashboard/index.html`
-in a browser (it reads `data.js` written beside it).
+Exit codes: 2 when the snapshot cannot be found, 1 when the board fails the
+gate, the dashboard or the three 1440x900 screenshots are missing, or the
+dossier build refuses the output, 0 on a clean full run.
 
-## Methodology summary
+## Layout
 
-The value model is fitted on the 128 priced protocols (mcap and TVL both
-above zero). It is a log-linear fit of ln(mcap / TVL) on ln(TVL), blended
-10% toward the median of the 5 nearest priced peers. Candidates were
-tested against this control on held-out 2x splits and walk-forward; a
-candidate ships only if it beats the control on both held-out directions
-and walk-forward.
-
-Rejected approaches, tested and dropped:
-
-- **Per-category medians** — fitted and rejected. In-sample they looked
-  strong (x3.45) but collapsed out of sample: held-out best 1.5984 /
-  1.5880 against the v3 control 1.5683 / 1.5782, worse in both directions
-  and in walk-forward.
-- **Odds-based ranking** — rejected three times on held-out tests. Odds
-  stay display-only.
-
-Farm lanes: Lending, DEX & Trading, Yield & Restaking, Infra & Other.
-Farm cost inputs: capital $200 at TVL >= $1B, $100 at >= $100M, else $50;
-hold 45 days when age is unknown, 90 when age < 180 days, 60 when
-< 365 days, else 30; deposit gas $8 when capital >= $200 else $4;
-weekly gas $2 a week.
-
-Implied value is this entry's own claim from the snapshot's figures; it
-is not a prediction of whether or when a token launches. A protocol is
-shown as pre-token when its record carries no token — the record is not
-proof it has none.
+- `main.ts` — entrypoint: read snapshot, build board, write outputs, fail loudly on anything incomplete.
+- `lib/model.ts` — the fitted model, the board, the farm plans, the lanes, the odds record.
+- `dashboard/` — static dashboard (index.html, app.css, app.js; 38,713 bytes total, no network).
+- `screenshots/` — 3 renders of the dashboard at 1440x900 (board, detail, filtered).
+- `vendor/makefun-board.ts` — make.fun's dossier library, copied byte-for-byte from the kit.
